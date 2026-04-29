@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 数据文件
+backend/data/*.db
+backend/data/face_database/*
+backend/data/uploads/*
+data/
+
+# 模型文件（太大）
+backend/models/*.pt
+backend/models/*.pkl
+backend/MODEL/*.pt
+backend/MODEL/*.pkl
+
+# 日志
+*.log
+logs/
+
+# 临时文件
+*.tmp
+*.bak
+.DS_Store
+
+# 环境配置
+.env
+*.local
+
+# Jupyter
+.ipynb_checkpoints/
+
+# 测试
+.pytest_cache/
+.coverage
+htmlcov/

@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>人脸识别系统 - 本地摄像头</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+            padding: 30px;
+        }
+
+        .video-section {
+            position: relative;
+        }
+
+        .video-container {
+            position: relative;
+            background: #000;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        #video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        .video-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-success {
+            background: #48bb78;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #38a169;
+        }
+
+        .btn-danger {
+            background: #f56565;
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #e53e3e;
+        }
+
+        .btn-secondary {
+            background: #718096;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #4a5568;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .card {
+            background: #f7fafc;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .card h3 {
+            color: #2d3748;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .status-item:last-child {
+            border-bottom: none;
+        }
+
+        .status-label {
+            color: #4a5568;
+            font-weight: 500;
+        }
+
+        .status-value {
+            font-weight: 600;
+            color: #2d3748;
+        }
+
+        .status-on {
+            color: #48bb78;
+        }
+
+        .status-off {
+            color: #f56565;
+        }
+
+        .result-card {
+            background: white;
+            border: 2px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 10px;
+        }
+
+        .result-success {
+            border-color: #48bb78;
+            background: #f0fff4;
+        }
+
+        .result-unknown {
+            border-color: #f56565;
+            background: #fff5f5;
+        }
+
+        .result-name {
+            font-size: 1.2em;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .result-detail {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            font-size: 0.9em;
+        }
+
+        .settings {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .setting-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 50px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #cbd5e0;
+            transition: .4s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: #48bb78;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+
+        .alert-success {
+            background: #c6f6d5;
+            color: #22543d;
+            border: 1px solid #9ae6b4;
+        }
+
+        .alert-error {
+            background: #fed7d7;
+            color: #742a2a;
+            border: 1px solid #fc8181;
+        }
+
+        .alert-info {
+            background: #bee3f8;
+            color: #2c5282;
+            border: 1px solid #90cdf4;
+        }
+
+        @media (max-width: 1024px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .fps-counter {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.7);
+            color: #48bb78;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 16px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎥 人脸识别系统</h1>
+            <p>本地摄像头实时识别 - 支持活体检测和情绪识别</p>
+        </div>
+
+        <div class="main-content">
+            <!-- 视频区域 -->
+            <div class="video-section">
+                <div class="video-container">
+                    <video id="video" autoplay playsinline></video>
+                    <canvas id="canvas"></canvas>
+                    <div class="video-overlay">
+                        <div>📹 摄像头状态: <span id="cameraStatus">未启动</span></div>
+                        <div>👤 检测人脸: <span id="faceCount">0</span></div>
+                    </div>
+                    <div class="fps-counter">
+                        FPS: <span id="fps">0</span>
+                    </div>
+                </div>
+
+                <div class="controls">
+                    <button id="startBtn" class="btn btn-primary">📹 启动摄像头</button>
+                    <button id="stopBtn" class="btn btn-danger" disabled>⏹️ 停止摄像头</button>
+                    <button id="captureBtn" class="btn btn-success" disabled>📸 拍照识别</button>
+                    <button id="autoBtn" class="btn btn-secondary" disabled>🔄 自动识别</button>
+                </div>
+
+                <div id="alertContainer"></div>
+
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p style="margin-top: 10px;">正在识别中...</p>
+                </div>
+            </div>
+
+            <!-- 侧边栏 -->
+            <div class="sidebar">
+                <!-- 系统状态 -->
+                <div class="card">
+                    <h3>📊 系统状态</h3>
+                    <div class="status-item">
+                        <span class="status-label">后端服务</span>
+                        <span class="status-value" id="backendStatus">未连接</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">数据库人数</span>
+                        <span class="status-value" id="dbSize">-</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">识别次数</span>
+                        <span class="status-value" id="recognitionCount">0</span>
+                    </div>
+                </div>
+
+                <!-- 功能设置 -->
+                <div class="card">
+                    <h3>⚙️ 功能设置</h3>
+                    <div class="settings">
+                        <div class="setting-item">
+                            <span>活体检测</span>
+                            <label class="switch">
+                                <input type="checkbox" id="livenessToggle" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-item">
+                            <span>情绪识别</span>
+                            <label class="switch">
+                                <input type="checkbox" id="emotionToggle" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-item">
+                            <span>自动识别</span>
+                            <label class="switch">
+                                <input type="checkbox" id="autoRecognition">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 识别结果 -->
+                <div class="card">
+                    <h3>✨ 识别结果</h3>
+                    <div id="results">
+                        <p style="color: #718096; text-align: center;">暂无识别结果</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 配置
+        const API_BASE_URL = 'http://localhost:5000/api';
+
+        // DOM元素
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const captureBtn = document.getElementById('captureBtn');
+        const autoBtn = document.getElementById('autoBtn');
+
+        const cameraStatus = document.getElementById('cameraStatus');
+        const faceCount = document.getElementById('faceCount');
+        const fpsDisplay = document.getElementById('fps');
+        const backendStatus = document.getElementById('backendStatus');
+        const dbSize = document.getElementById('dbSize');
+        const recognitionCount = document.getElementById('recognitionCount');
+        const resultsDiv = document.getElementById('results');
+        const loading = document.getElementById('loading');
+        const alertContainer = document.getElementById('alertContainer');
+
+        const livenessToggle = document.getElementById('livenessToggle');
+        const emotionToggle = document.getElementById('emotionToggle');
+        const autoRecognition = document.getElementById('autoRecognition');
+
+        // 状态变量
+        let stream = null;
+        let autoRecognitionInterval = null;
+        let recognitionCounter = 0;
+        let lastFrameTime = Date.now();
+        let fps = 0;
+
+        // 检查后端状态
+        async function checkBackend() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/health`);
+                const data = await response.json();
+
+                if (data.status === 'ok') {
+                    backendStatus.textContent = '✅ 在线';
+                    backendStatus.className = 'status-value status-on';
+                    dbSize.textContent = data.database_size || 0;
+                    return true;
+                }
+            } catch (error) {
+                backendStatus.textContent = '❌ 离线';
+                backendStatus.className = 'status-value status-off';
+                showAlert('后端服务未启动，请先运行: python app.py', 'error');
+            }
+            return false;
+        }
+
+        // 启动摄像头
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                });
+
+                video.srcObject = stream;
+                cameraStatus.textContent = '✅ 运行中';
+
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                captureBtn.disabled = false;
+                autoBtn.disabled = false;
+
+                showAlert('摄像头已启动', 'success');
+
+                // 开始计算FPS
+                updateFPS();
+            } catch (error) {
+                console.error('摄像头启动失败:', error);
+                showAlert('无法访问摄像头，请检查权限设置', 'error');
+            }
+        }
+
+        // 停止摄像头
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                stream = null;
+            }
+
+            if (autoRecognitionInterval) {
+                clearInterval(autoRecognitionInterval);
+                autoRecognitionInterval = null;
+            }
+
+            cameraStatus.textContent = '⏹️ 已停止';
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            captureBtn.disabled = true;
+            autoBtn.disabled = true;
+
+            showAlert('摄像头已停止', 'info');
+        }
+
+        // 更新FPS
+        function updateFPS() {
+            if (!stream) return;
+
+            const now = Date.now();
+            const delta = now - lastFrameTime;
+            fps = Math.round(1000 / delta);
+            fpsDisplay.textContent = fps;
+            lastFrameTime = now;
+
+            requestAnimationFrame(updateFPS);
+        }
+
+        // 拍照并识别
+        async function captureAndRecognize() {
+            if (!stream) return;
+
+            // 设置canvas尺寸
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            // 绘制当前帧
+            ctx.drawImage(video, 0, 0);
+
+            // 转换为base64
+            const imageData = canvas.toDataURL('image/jpeg', 0.8);
+            const base64Image = imageData.split(',')[1];
+
+            // 发送识别请求
+            await recognizeFace(base64Image);
+        }
+
+        // 识别人脸
+        async function recognizeFace(base64Image) {
+            loading.classList.add('active');
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/recognize`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        image: base64Image,
+                        threshold: 0.6
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.detected_faces > 0) {
+                    faceCount.textContent = data.detected_faces;
+                    displayResults(data.results);
+                    recognitionCounter++;
+                    recognitionCount.textContent = recognitionCounter;
+                } else {
+                    faceCount.textContent = '0';
+                    showAlert('未检测到人脸', 'info');
+                }
+            } catch (error) {
+                console.error('识别失败:', error);
+                showAlert('识别失败: ' + error.message, 'error');
+            } finally {
+                loading.classList.remove('active');
+            }
+        }
+
+        // 显示识别结果
+        function displayResults(results) {
+            resultsDiv.innerHTML = '';
+
+            results.forEach((result, index) => {
+                const card = document.createElement('div');
+                card.className = result.recognized ? 'result-card result-success' : 'result-card result-unknown';
+
+                const name = result.recognized ? result.name : 'Unknown';
+                const confidence = result.confidence ? (result.confidence * 100).toFixed(1) : '0.0';
+
+                card.innerHTML = `
+                    <div class="result-name">${result.recognized ? '✅' : '❌'} ${name}</div>
+                    <div class="result-detail">
+                        <span>相似度:</span>
+                        <span>${confidence}%</span>
+                    </div>
+                    <div class="result-detail">
+                        <span>姿态:</span>
+                        <span>${result.pose || 'unknown'}</span>
+                    </div>
+                    ${result.emotion ? `
+                    <div class="result-detail">
+                        <span>情绪:</span>
+                        <span>${result.emotion}</span>
+                    </div>
+                    ` : ''}
+                `;
+
+                resultsDiv.appendChild(card);
+            });
+        }
+
+        // 显示提示
+        function showAlert(message, type = 'info') {
+            const alert = document.createElement('div');
+            alert.className = `alert alert-${type}`;
+            alert.textContent = message;
+
+            alertContainer.innerHTML = '';
+            alertContainer.appendChild(alert);
+
+            setTimeout(() => {
+                alert.remove();
+            }, 5000);
+        }
+
+        // 切换自动识别
+        function toggleAutoRecognition() {
+            if (autoRecognition.checked) {
+                autoRecognitionInterval = setInterval(captureAndRecognize, 2000);
+                showAlert('自动识别已开启（每2秒识别一次）', 'success');
+            } else {
+                if (autoRecognitionInterval) {
+                    clearInterval(autoRecognitionInterval);
+                    autoRecognitionInterval = null;
+                }
+                showAlert('自动识别已关闭', 'info');
+            }
+        }
+
+        // 事件监听
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopCamera);
+        captureBtn.addEventListener('click', captureAndRecognize);
+        autoBtn.addEventListener('click', () => {
+            autoRecognition.checked = !autoRecognition.checked;
+            toggleAutoRecognition();
+        });
+        autoRecognition.addEventListener('change', toggleAutoRecognition);
+
+        // 初始化
+        checkBackend();
+        setInterval(checkBackend, 10000); // 每10秒检查一次后端状态
+    </script>
+</body>
+</html>
