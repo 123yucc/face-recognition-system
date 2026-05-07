@@ -1,0 +1,2458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>人脸识别考勤系统</title>
+    <style>
+        :root {
+            --bg: #0b0f14;
+            --panel: #141a22;
+            --border: #232b36;
+            --text: #e6edf3;
+            --muted: #8b98a5;
+            --primary: #4f8cff;
+            --success: #2ecc71;
+            --danger: #ff4444;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .layout {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* 侧边栏 */
+        .sidebar {
+            width: 240px;
+            background: var(--panel);
+            border-right: 1px solid var(--border);
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .logo {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 28px;
+            color: var(--primary);
+        }
+
+        .user-info {
+            color: var(--muted);
+            font-size: 13px;
+            margin-bottom: 20px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .menu {
+            flex: 1;
+        }
+
+        .menu button {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 8px;
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 6px;
+            cursor: pointer;
+            text-align: left;
+            transition: 0.2s;
+        }
+
+        .menu button:hover {
+            border-color: var(--primary);
+        }
+
+        .menu button.active {
+            background: var(--primary);
+            border-color: var(--primary);
+        }
+
+        .logout-btn {
+            padding: 10px;
+            background: var(--danger);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 12px;
+        }
+
+        /* 主内容 */
+        .main {
+            flex: 1;
+            padding: 24px;
+            overflow: auto;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            padding: 24px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .card h2 {
+            margin-bottom: 18px;
+            font-size: 20px;
+        }
+
+        .card h3 {
+            margin-bottom: 12px;
+            font-size: 16px;
+            color: var(--text);
+        }
+
+        /* 网格布局 */
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 900px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* 表单 */
+        input, button {
+            padding: 10px 12px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: #0f141b;
+            color: var(--text);
+            margin-top: 8px;
+            width: 100%;
+        }
+
+        button {
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        button.primary {
+            background: var(--primary);
+            border: none;
+            font-weight: bold;
+        }
+
+        button.primary:hover {
+            opacity: 0.9;
+        }
+
+        /* 视频区域 */
+        .camera-box {
+            background: #0f141b;
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+
+        video {
+            width: 100%;
+            display: block;
+        }
+
+        .result-box {
+            padding: 14px;
+            background: #0f141b;
+            border-radius: 6px;
+            margin-top: 12px;
+        }
+
+        .tip {
+            color: var(--muted);
+            font-size: 13px;
+            margin-top: 6px;
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+
+<div class="layout">
+    <div class="sidebar">
+        <div class="logo">人脸识别考勤系统</div>
+        <div class="user-info" id="userInfo">加载中...</div>
+        <div class="menu" id="menuList"></div>
+        <button class="logout-btn" onclick="logout()">退出登录</button>
+    </div>
+
+    <div class="main" id="app"></div>
+</div>
+
+<script>
+    let currentPage = "attendance";
+    const API_BASE = "http://localhost:5000/api";
+    const user = JSON.parse(localStorage.getItem("user") || "{}");
+    const isTeacher = user?.role === "teacher";
+    let videoStream = null;
+    let autoCapture = false;
+    let autoCaptureInterval = null;
+    let lastCaptureTime = 0;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        if (!user.name) {
+            location.href = "login.html";
+            return;
+        }
+        document.getElementById("userInfo").innerText = `用户：${user.name} (${user.role})`;
+        initMenuByRole();
+        render();
+
+        // ✅ 添加事件委托：监听表格内的复选框点击
+        document.addEventListener('change', function(e) {
+            console.log("复选框变化事件:", e.target, "类名:", e.target.className, "ID:", e.target.id);
+
+            // 检查是否是记录复选框
+            if (e.target.classList.contains('record-checkbox')) {
+                const id = parseInt(e.target.dataset.id);
+                console.log("记录复选框被点击, ID:", id, "是否为NaN:", isNaN(id));
+                if (!isNaN(id)) {
+                    toggleRecordSelection(id);
+                }
+            }
+            // 检查是否是全选复选框
+            if (e.target.id === 'selectAll') {
+                console.log("全选复选框被点击");
+                toggleSelectAll();
+            }
+        });
+    });
+
+    function initMenuByRole() {
+        const menuContainer = document.getElementById("menuList");
+        const menuList = [
+            { id: "attendance", name: "基础考勤", show: true },
+            { id: "facelib", name: "人脸库管理", show: isTeacher },
+            { id: "students", name: "学生账号管理", show: isTeacher },
+            { id: "records", name: "考勤记录", show: true },
+            { id: "activity", name: "活动管理", show: isTeacher },
+            { id: "emotion", name: "情绪分析", show: isTeacher },
+            { id: "profile", name: "个人中心", show: true }
+        ];
+        menuContainer.innerHTML = menuList.map(item => `
+            <button onclick="switchPage('${item.id}')" class="${currentPage === item.id ? 'active' : ''}" style="${item.show ? '' : 'display:none;'}">${item.name}</button>
+        `).join('');
+    }
+
+    function switchPage(page) {
+        const teacherOnly = ["facelib", "students", "activity", "emotion"];
+        if (!isTeacher && teacherOnly.includes(page)) {
+            alert("无权限访问");
+            return;
+        }
+        currentPage = page;
+        document.querySelectorAll(".menu button").forEach(b => b.classList.remove("active"));
+        event.target.classList.add("active");
+        render();
+        if (page === "facelib") setTimeout(loadFaceList, 100);
+        if (page === "students") setTimeout(loadStudentAccountList, 100);
+        if (page === "emotion") setTimeout(loadEmotionStats, 100);
+        if (page === "profile") setTimeout(loadProfileData, 100);
+        if (page === "activity") setTimeout(() => { loadActivityList(); loadActivityStats(); }, 100);
+        if (page === "records") setTimeout(() => { /* 用户需要手动点击查询 */ }, 100);
+    }
+
+    function render() {
+        const app = document.getElementById("app");
+        if (currentPage === "attendance") app.innerHTML = attendancePage();
+        if (currentPage === "facelib") app.innerHTML = facelibPage();
+        if (currentPage === "students") app.innerHTML = studentsPage();
+        if (currentPage === "records") app.innerHTML = recordsPage();
+        if (currentPage === "activity") app.innerHTML = activityPage();
+        if (currentPage === "emotion") app.innerHTML = emotionPage();
+        if (currentPage === "profile") app.innerHTML = profilePage();
+    }
+
+    function attendancePage() {
+        return `
+        <div class="card">
+            <h2>基础考勤</h2>
+            <div class="grid">
+                <div>
+                    <h3>实时摄像头</h3>
+                    <div class="camera-box" style="position:relative;">
+                        <video id="video" autoplay muted style="height:240px;"></video>
+                        <canvas id="faceCanvas" style="position:absolute;top:0;left:0;pointer-events:none;"></canvas>
+                        <div id="captureStatus" style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.7);color:#fff;padding:6px 12px;border-radius:4px;font-size:13px;display:none;">
+                            检测中...
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:8px;">
+                        <button class="primary" onclick="startCamera()" style="flex:1;">开启摄像头</button>
+                        <button onclick="toggleAutoCapture()" id="autoBtn" style="flex:1;background:#2ecc71;border:none;">启动自动捕捉</button>
+                    </div>
+                    <button onclick="doCheckin()" style="margin-top:8px;">手动打卡</button>
+                    <div class="tip">支持：活体检测 + 人脸识别 + 情绪分析</div>
+                </div>
+                <div>
+                    <h3>打卡结果</h3>
+                    <div id="resultArea" class="result-box">等待打卡...</div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+
+    function facelibPage() {
+        return `
+        <div class="card">
+            <h2>人脸库管理</h2>
+            <div class="grid" style="margin-bottom:20px;">
+                <div style="background:#0f141b;padding:16px;border-radius:8px;">
+                    <h3>单人录入</h3>
+                    <input type="text" placeholder="姓名" id="addName">
+                    <input type="text" placeholder="学号" id="addId">
+                    <input type="file" id="addFile" accept="image/*">
+                    <button class="primary" onclick="addSingleFace()" style="margin-top:8px;">录入</button>
+                </div>
+                <div style="background:#0f141b;padding:16px;border-radius:8px;">
+                    <h3>批量 / 合照录入</h3>
+                    <input type="file" id="batchFiles" multiple accept="image/*">
+                    <button onclick="batchUpload()" style="margin-top:8px;">批量录入</button>
+                    <input type="file" id="groupPhoto" accept="image/*" style="margin-top:12px;">
+                    <button onclick="detectGroupPhoto()" style="margin-top:8px;">合照录入</button>
+                </div>
+            </div>
+            <div style="margin-bottom:16px;display:flex;gap:8px;align-items:center;">
+                <input id="searchFaceInput" placeholder="搜索姓名/学号" style="flex:1;font-size:15px;padding:12px;" oninput="searchFace()">
+                <button class="primary" onclick="searchFace()" style="width:80px;padding:10px;">搜索</button>
+            </div>
+
+            <!-- 批量操作区 -->
+            <div style="display:flex; gap:12px; margin-bottom:16px; align-items:center; padding:12px; background:#0f141b; border-radius:6px; border:1px solid var(--border);">
+                <input type="checkbox" id="selectAllFaces" onclick="toggleSelectAllFaces()" style="width:auto; cursor:pointer;">
+                <label for="selectAllFaces" style="cursor:pointer; user-select:none;">全选</label>
+                <button onclick="batchDeleteFaces()" style="background:#ff4444; border:none; padding:8px 16px; border-radius:6px; color:white; font-weight:bold;">批量删除</button>
+                <span id="selectedFaceCount" style="color:var(--muted);">已选择 0 条</span>
+            </div>
+
+            <div id="faceList" style="margin-top:10px;">加载中...</div>
+        </div>`;
+    }
+
+    // ======================
+    // 学生账号管理页面
+    // ======================
+    function studentsPage() {
+        return `
+        <div class="card">
+            <h2>学生账号管理</h2>
+
+            <div style="background:#0f141b;padding:16px;border-radius:8px;margin-bottom:20px;">
+                <h3>添加学生账号</h3>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;">
+                    <div>
+                        <label style="font-size:13px;color:var(--muted);">学号</label>
+                        <input type="text" placeholder="学号" id="newStudentId" style="margin-top:4px;">
+                    </div>
+                    <div>
+                        <label style="font-size:13px;color:var(--muted);">姓名</label>
+                        <input type="text" placeholder="姓名" id="newStudentName" style="margin-top:4px;">
+                    </div>
+                    <div>
+                        <label style="font-size:13px;color:var(--muted);">初始密码</label>
+                        <input type="text" placeholder="默认123456" id="newStudentPassword" value="123456" style="margin-top:4px;">
+                    </div>
+                    <button class="primary" onclick="addStudent()" style="padding:10px 20px;">添加</button>
+                </div>
+            </div>
+
+            <div style="margin-bottom:16px;display:flex;gap:8px;align-items:center;">
+                <input id="searchStudentInput" placeholder="搜索学号/姓名" style="flex:1;font-size:16px;padding:14px;min-width:300px;" oninput="searchStudents()">
+                <button class="primary" onclick="searchStudents()" style="width:80px;padding:10px;">搜索</button>
+                <button onclick="syncStudentsFromFaces()" style="padding:8px 12px;background:#2ecc71;border:none;border-radius:6px;color:white;font-size:14px;">从人脸库同步</button>
+            </div>
+
+            <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; background:#0f141b; border-radius:8px;">
+                    <thead>
+                        <tr style="border-bottom:1px solid #333; text-align:left;">
+                            <th style="padding:12px;">学号</th>
+                            <th style="padding:12px;">姓名</th>
+                            <th style="padding:12px;">创建时间</th>
+                            <th style="padding:12px;">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="studentListBody">
+                        <tr><td colspan="4" style="padding:20px; text-align:center;">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>`;
+    }
+
+    function addSingleFace() {
+        const name = document.getElementById("addName").value.trim();
+        const sid = document.getElementById("addId").value.trim();
+        const file = document.getElementById("addFile").files[0];
+        if (!name || !sid || !file) return alert("请填写姓名、学号并选择图片");
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            const base64 = reader.result.split(",")[1];
+            fetch(API_BASE + "/enroll/single", {  // ✅ 用正确接口
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + localStorage.getItem("token")
+                },
+                body: JSON.stringify({ 
+                    name: name, 
+                    student_id: sid,  // ✅ 发送学号
+                    image: base64 
+                })
+            })
+            .then(r=>r.json()).then(d=>{
+                if(d.success){
+                    alert("录入成功");
+                    loadFaceList();
+                    document.getElementById("addName").value = "";
+                    document.getElementById("addId").value = "";
+                    document.getElementById("addFile").value = "";
+                }else alert("失败："+ (d.error || '请求异常'));
+            }).catch(()=>alert("网络异常"));
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function batchUpload() {
+        const files = document.getElementById("batchFiles").files;
+        if (!files.length) return alert("请选择图片");
+        const token = localStorage.getItem("token");
+        let idx = 0;
+        function next() {
+            if (idx >= files.length) { alert("批量上传完成"); loadFaceList(); return; }
+            const f = files[idx++];
+            const r = new FileReader();
+            r.onloadend = () => {
+                fetch(API_BASE + "/database/add", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                    body: JSON.stringify({ name: f.name.replace(/\.[^.]+$/,''), image: r.result.split(",")[1] })
+                }).then(()=>next()).catch(()=>next());
+            };
+            r.readAsDataURL(f);
+        }
+        next();
+    }
+
+    function importCSV() {
+        const file = document.getElementById("csvFile").files[0];
+        if (!file) return alert("请选择文件");
+        const form = new FormData();
+        form.append("file", file);
+        fetch(API_BASE + "/database/import", {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") },
+            body: form
+        }).then(r=>r.json()).then(d=>{
+            alert(d.message || "导入完成");
+            loadFaceList();
+        }).catch(()=>alert("请求失败"));
+    }
+
+    function detectGroupPhoto() {
+        const file = document.getElementById("groupPhoto").files[0];
+        if (!file) return alert("请选择合照");
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            fetch(API_BASE + "/database/group", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + localStorage.getItem("token") },
+                body: JSON.stringify({ image: reader.result.split(",")[1] })
+            }).then(r=>r.json()).then(d=>{
+                alert("检测到 "+(d.count||0)+" 张人脸，已自动录入");
+                loadFaceList();
+            }).catch(()=>alert("请求失败"));
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function loadFaceList() {
+        // 清空选择
+        selectedFaceIds.clear();
+        updateSelectedFaceCount();
+
+        // ✅ 添加 token header
+        fetch(API_BASE + "/database/list", {
+            headers: {
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            }
+        })
+        .then(r => r.json())
+        .then(data => {
+            console.log("加载的人脸数据:", data);  // 调试用
+
+            const list = document.getElementById("faceList");
+            if (!data.faces || !data.faces.length) {
+                list.innerHTML = "<p>暂无人脸数据</p>";
+                return;
+            }
+
+            list.innerHTML = data.faces.map(f => {
+                const isChecked = selectedFaceIds.has(f.face_id);
+                return `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom:1px solid #2a3340;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <input type="checkbox" class="face-checkbox" data-id="${f.face_id}" ${isChecked ? 'checked' : ''} onchange="toggleFaceSelection('${f.face_id}')" style="width:auto; cursor:pointer;">
+                    ${f.avatar ? `<img src="${f.avatar}" style="width:48px;height:48px;border-radius:50%;object-fit:cover;" alt="">` :
+                                `<div style="width:48px;height:48px;border-radius:50%;background:#2a3340;display:flex;align-items:center;justify-content:center;">👤</div>`}
+                    <div>
+                        <div><strong>${f.name}</strong></div>
+                        <div style="font-size:12px;color:#8b98a5;">学号：${f.student_id || '—'}</div>
+                        <div style="font-size:12px;color:#8b98a5;">录入：${new Date(f.timestamp).toLocaleString()}</div>
+                    </div>
+                </div>
+                <div>
+                    <button onclick="editFace('${f.face_id}','${f.name}','${f.student_id || ''}')" style="padding:6px 10px;background:#4f8cff;border:none;border-radius:4px;margin-right:6px;">修改</button>
+                    <button onclick="deleteFace('${f.face_id}')" style="padding:6px 10px;background:#ff4444;border:none;border-radius:4px;">删除</button>
+                </div>
+            </div>
+            `;
+            }).join('');
+
+            updateSelectAllFacesCheckbox();
+        })
+        .catch(err => {
+            console.error("加载失败:", err);
+            document.getElementById("faceList").innerHTML = "<p style='color:red'>加载失败，请检查网络或登录状态</p>";
+        });
+    }
+
+    function searchFace() {
+        const kw = document.getElementById("searchFaceInput").value.trim().toLowerCase();
+
+        // 清空选择
+        selectedFaceIds.clear();
+        updateSelectedFaceCount();
+
+        fetch(API_BASE + "/database/list", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r=>r.json()).then(data=>{
+            const filtered = (data.faces||[]).filter(f=>
+                f.name.toLowerCase().includes(kw)||(f.student_id||'').includes(kw)
+            );
+            const list = document.getElementById("faceList");
+            if (!filtered.length) return list.innerHTML = "<p>无匹配结果</p>";
+            list.innerHTML = filtered.map(f=>{
+                const isChecked = selectedFaceIds.has(f.face_id);
+                return `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom:1px solid #2a3340;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <input type="checkbox" class="face-checkbox" data-id="${f.face_id}" ${isChecked ? 'checked' : ''} onchange="toggleFaceSelection('${f.face_id}')" style="width:auto; cursor:pointer;">
+                    ${f.avatar ? `<img src="${f.avatar}" style="width:48px;height:48px;border-radius:50%;object-fit:cover;">` : `<div style="width:48px;height:48px;border-radius:50%;background:#2a3340;"></div>`}
+                    <div>
+                        <div><strong>${f.name}</strong></div>
+                        <div style="font-size:12px;color:#8b98a5;">学号：${f.student_id||'—'}</div>
+                        <div style="font-size:12px;color:#8b98a5;">录入：${f.created_at||''}</div>
+                    </div>
+                </div>
+                <div>
+                    <button onclick="editFace('${f.face_id}','${f.name}','${f.student_id||''}')" style="padding:6px 10px;background:#4f8cff;border:none;border-radius:4px;margin-right:6px;">修改</button>
+                    <button onclick="deleteFace('${f.face_id}')" style="padding:6px 10px;background:#ff4444;border:none;border-radius:4px;">删除</button>
+                </div>
+            </div>
+            `;
+            }).join('');
+
+            updateSelectAllFacesCheckbox();
+        }).catch(()=>alert("搜索失败"));
+    }
+
+    function deleteFace(id) {
+        if (!confirm("确定删除？")) return;
+        fetch(API_BASE + "/database/delete/"+id, {
+            method: "DELETE",
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r=>r.json()).then(d=>{
+            if(d.success) loadFaceList();
+            else alert("失败："+ (d.error || '删除失败'));
+        }).catch(()=>alert("网络异常"));
+    }
+
+    function editFace(id, oldName, oldSid) {
+        const newName = prompt("修改姓名", oldName);
+        if (newName === null) return;  // ✅ 用户点击取消
+
+        const newSid = prompt("修改学号", oldSid || "");
+        if (newSid === null) return;  // ✅ 用户点击取消
+
+        fetch(API_BASE + "/database/update/"+id, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({
+                name: newName.trim() || oldName,  // ✅ 如果为空则保持原值
+                student_id: newSid.trim()  // ✅ 允许清空学号
+            })
+        })
+        .then(r=>r.json()).then(d=>{
+            if(d.success) {
+                alert("修改成功");
+                loadFaceList();
+            } else {
+                alert("失败："+ (d.error || '修改失败'));
+            }
+        }).catch(()=>alert("网络异常"));
+    }
+
+    function recordsPage() {
+        // 获取当前用户角色
+        const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+        const isTeacherRole = currentUser.role === "teacher";
+
+        return `
+        <div class="card">
+            <h2>考勤记录</h2>
+
+            <!-- 查询区 -->
+            <div style="display:flex; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+                <div style="flex:1; min-width:140px;">
+                    <h3>开始日期</h3>
+                    <input type="date" id="startDate">
+                </div>
+                <div style="flex:1; min-width:140px;">
+                    <h3>结束日期</h3>
+                    <input type="date" id="endDate">
+                </div>
+                <div style="flex:2; min-width:200px;">
+                    <h3>姓名 / 学号</h3>
+                    <input type="text" id="searchKey" placeholder="输入姓名或学号">
+                </div>
+                <div style="display:flex; gap:8px; align-items:flex-end; min-width:160px;">
+                    <button onclick="queryRecords()" class="primary">查询</button>
+                    <button onclick="exportRecords()">导出 Excel</button>
+                </div>
+            </div>
+
+            <!-- 批量操作区 -->
+            ${isTeacherRole ? `
+            <div style="display:flex; gap:12px; margin-bottom:16px; align-items:center; padding:12px; background:#0f141b; border-radius:6px; border:1px solid var(--border);">
+                <button onclick="batchDeleteRecords()" style="background:#ff4444; border:none; padding:8px 16px; border-radius:6px; color:white; font-weight:bold;">批量删除</button>
+                <span id="selectedCount" style="color:var(--muted);">已选择 0 条</span>
+            </div>
+            ` : ''}
+
+            <!-- 表格 -->
+            <div style="overflow-x:auto; margin-bottom:20px;">
+                <table id="recordTable" style="width:100%; border-collapse:collapse; background:#0f141b; border-radius:8px;">
+                    <thead>
+                        <tr style="border-bottom:1px solid #333; text-align:left;">
+                            ${isTeacherRole ? '<th style="padding:12px; width:50px;"><input type="checkbox" id="selectAll" style="width:auto; cursor:pointer;"></th>' : ''}
+                            <th style="padding:12px;">时间</th>
+                            <th style="padding:12px;">学号</th>
+                            <th style="padding:12px;">姓名</th>
+                            <th style="padding:12px;">状态</th>
+                            <th style="padding:12px;">活体得分</th>
+                            <th style="padding:12px;">情绪</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recordBody">
+                        <tr><td colspan="${isTeacherRole ? '7' : '6'}" style="padding:20px; text-align:center;">请点击查询</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 分页 -->
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:0 8px;">
+                <div id="pageInfo">第 1 页，共 0 页</div>
+                <div style="display:flex; gap:8px;">
+                    <button onclick="prevPage()">上一页</button>
+                    <button onclick="nextPage()">下一页</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 图表 -->
+        <div class="card">
+            <h2>出勤率统计</h2>
+            <div style="height:300px;">
+                <canvas id="attendanceChart"></canvas>
+            </div>
+        </div>
+        `;
+    }
+    
+    // ======================
+    // 考勤记录 - 修复缺失函数
+    // ======================
+    let allRecords = [];         // 全部记录
+    let currentPageRecords = 1;  // 当前页码
+    const pageSize = 10;         // 每页条数
+    let selectedRecordIds = new Set();  // 选中的记录ID
+    let selectedFaceIds = new Set();    // 选中的人脸ID
+
+    // ✅ 核心：查询按钮
+    function queryRecords() {
+        const startDate = document.getElementById("startDate").value;
+        const endDate = document.getElementById("endDate").value;
+        const key = document.getElementById("searchKey").value.trim();
+
+        // 清空之前的选择
+        selectedRecordIds.clear();
+
+        fetch(API_BASE + "/attendance/records", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(res => res.json())
+        .then(data => {
+            console.log("查询到的考勤记录:", data);
+            if (data.error) throw new Error(data.error);
+
+            // 过滤
+            let filtered = data || [];
+
+            // ✅ 修复日期比较：提取日期部分进行比较
+            if (startDate) {
+                filtered = filtered.filter(i => {
+                    const recordDate = (i.time || "").split("T")[0]; // 提取日期部分
+                    return recordDate >= startDate;
+                });
+            }
+            if (endDate) {
+                filtered = filtered.filter(i => {
+                    const recordDate = (i.time || "").split("T")[0];
+                    return recordDate <= endDate;
+                });
+            }
+
+            if (key) {
+                filtered = filtered.filter(i =>
+                    (i.name || "").includes(key) || (i.student_id || "").includes(key)
+                );
+            }
+
+            console.log("过滤后的记录:", filtered);
+            allRecords = filtered;
+            currentPageRecords = 1; // 重置到第一页
+            renderTable();         // 渲染表格
+            drawAttendanceChart(); // 渲染图表
+        })
+        .catch(err => alert("查询失败：" + err.message));
+    }
+
+    // ✅ 渲染表格
+    function renderTable() {
+        console.log("=== renderTable 函数被调用 ===");
+        try {
+            // 获取当前用户角色
+            const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+            const isTeacherRole = currentUser.role === "teacher";
+
+            console.log("渲染表格 - 当前用户:", currentUser, "是否为教师:", isTeacherRole);
+
+            const tbody = document.getElementById("recordBody");
+            const total = allRecords.length;
+            const totalPage = Math.ceil(total / pageSize);
+            const start = (currentPageRecords - 1) * pageSize;
+            const end = start + pageSize;
+            const pageData = allRecords.slice(start, end);
+
+            console.log("当前页数据:", pageData);
+
+            document.getElementById("pageInfo").innerText =
+                `第 ${currentPageRecords} 页，共 ${totalPage} 页 | 总计 ${total} 条`;
+
+            if (pageData.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="${isTeacherRole ? '7' : '6'}" style="padding:20px; text-align:center;">无记录</td></tr>`;
+                updateSelectedCount();
+                return;
+            }
+
+            tbody.innerHTML = pageData.map(i => {
+                const time = i.time || "-";
+                const name = i.name || "-";
+                const sid = i.student_id || "-";
+                const emotion = i.emotion || "-";
+                const live = parseFloat(i.liveness || 0);
+                const status = live >= 0.6 ? "✅ 正常" : "⚠️ 可疑";
+                const recordId = i.id;
+                const isChecked = selectedRecordIds.has(recordId);
+
+                console.log("渲染记录 ID:", recordId, "是否为教师:", isTeacherRole);
+
+                return `
+                <tr style="border-bottom:1px solid #2a3340;">
+                    ${isTeacherRole ? `<td style="padding:12px;"><input type="checkbox" class="record-checkbox" data-id="${recordId}" ${isChecked ? 'checked' : ''} style="width:auto; cursor:pointer;"></td>` : ''}
+                    <td style="padding:12px;">${time}</td>
+                    <td style="padding:12px;">${sid}</td>
+                    <td style="padding:12px;">${name}</td>
+                    <td style="padding:12px; color:${live >= 0.6 ? '#2ecc71' : '#ffab00'};">${status}</td>
+                    <td style="padding:12px;">${live.toFixed(2)}</td>
+                    <td style="padding:12px;">${emotion}</td>
+                </tr>`;
+            }).join('');
+
+            console.log("表格HTML已更新，复选框数量:", document.querySelectorAll('.record-checkbox').length);
+
+            updateSelectedCount();
+            updateSelectAllCheckbox();
+        } catch (e) {
+            console.error("渲染表格失败", e);
+            alert("渲染失败：" + e.message);
+        }
+    }
+
+    // ✅ 分页
+    function prevPage() {
+        if (currentPageRecords > 1) {
+            currentPageRecords--;
+            renderTable();
+        }
+    }
+    function nextPage() {
+        const totalPage = Math.ceil(allRecords.length / pageSize);
+        if (currentPageRecords < totalPage) {
+            currentPageRecords++;
+            renderTable();
+        }
+    }
+
+    // ✅ 出勤率图表
+    function drawAttendanceChart() {
+        const ctx = document.getElementById("attendanceChart").getContext("2d");
+        const names = [...new Set(allRecords.map(i => i.name))];
+        const counts = names.map(name =>
+            allRecords.filter(i => i.name === name).length
+        );
+
+        if (window.attendanceChart) {
+            try { window.attendanceChart.destroy(); } catch(e) {}
+        }
+        window.attendanceChart = new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: names,
+                datasets: [{
+                    label: "打卡次数",
+                    data: counts,
+                    backgroundColor: "#4f8cff"
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: "top" } }
+            }
+        });
+    }
+
+    // ✅ 批量删除相关函数
+    function toggleRecordSelection(recordId) {
+        console.log("切换记录选择:", recordId, "当前选中:", Array.from(selectedRecordIds));
+        if (selectedRecordIds.has(recordId)) {
+            selectedRecordIds.delete(recordId);
+        } else {
+            selectedRecordIds.add(recordId);
+        }
+        console.log("更新后选中:", Array.from(selectedRecordIds));
+        updateSelectedCount();
+        updateSelectAllCheckbox();
+    }
+
+    function toggleSelectAll() {
+        const checkboxes = document.querySelectorAll('.record-checkbox');
+        const selectAllCheckbox = document.getElementById('selectAll');
+
+        if (selectAllCheckbox && selectAllCheckbox.checked) {
+            // 全选当前页
+            checkboxes.forEach(cb => {
+                const id = parseInt(cb.dataset.id);
+                if (!isNaN(id)) {
+                    selectedRecordIds.add(id);
+                    cb.checked = true;
+                }
+            });
+        } else {
+            // 取消全选当前页
+            checkboxes.forEach(cb => {
+                const id = parseInt(cb.dataset.id);
+                if (!isNaN(id)) {
+                    selectedRecordIds.delete(id);
+                    cb.checked = false;
+                }
+            });
+        }
+        updateSelectedCount();
+    }
+
+    function updateSelectAllCheckbox() {
+        const checkboxes = document.querySelectorAll('.record-checkbox');
+        const selectAllCheckbox = document.getElementById('selectAll');
+
+        if (!selectAllCheckbox || checkboxes.length === 0) return;
+
+        const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+        selectAllCheckbox.checked = allChecked;
+    }
+
+    function updateSelectedCount() {
+        const countSpan = document.getElementById('selectedCount');
+        if (countSpan) {
+            countSpan.innerText = `已选择 ${selectedRecordIds.size} 条`;
+        }
+    }
+
+    function batchDeleteRecords() {
+        if (selectedRecordIds.size === 0) {
+            alert("请先选择要删除的记录");
+            return;
+        }
+
+        if (!confirm(`确定要删除选中的 ${selectedRecordIds.size} 条记录吗？此操作不可恢复！`)) {
+            return;
+        }
+
+        const idsArray = Array.from(selectedRecordIds);
+
+        fetch(API_BASE + "/attendance/delete", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({ ids: idsArray })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.error) {
+                alert("删除失败：" + data.error);
+                return;
+            }
+
+            alert(`成功删除 ${data.deleted_count} 条记录`);
+
+            // 清空选择
+            selectedRecordIds.clear();
+            updateSelectedCount();
+
+            // 重新查询
+            queryRecords();
+        })
+        .catch(err => {
+            alert("删除失败：" + err.message);
+        });
+    }
+
+    // ✅ 人脸库批量删除相关函数
+    function toggleFaceSelection(faceId) {
+        if (selectedFaceIds.has(faceId)) {
+            selectedFaceIds.delete(faceId);
+        } else {
+            selectedFaceIds.add(faceId);
+        }
+        updateSelectedFaceCount();
+        updateSelectAllFacesCheckbox();
+    }
+
+    function toggleSelectAllFaces() {
+        const checkboxes = document.querySelectorAll('.face-checkbox');
+        const selectAllCheckbox = document.getElementById('selectAllFaces');
+
+        if (selectAllCheckbox && selectAllCheckbox.checked) {
+            // 全选
+            checkboxes.forEach(cb => {
+                const id = cb.dataset.id;
+                if (id) {
+                    selectedFaceIds.add(id);
+                    cb.checked = true;
+                }
+            });
+        } else {
+            // 取消全选
+            checkboxes.forEach(cb => {
+                const id = cb.dataset.id;
+                if (id) {
+                    selectedFaceIds.delete(id);
+                    cb.checked = false;
+                }
+            });
+        }
+        updateSelectedFaceCount();
+    }
+
+    function updateSelectAllFacesCheckbox() {
+        const checkboxes = document.querySelectorAll('.face-checkbox');
+        const selectAllCheckbox = document.getElementById('selectAllFaces');
+
+        if (!selectAllCheckbox || checkboxes.length === 0) return;
+
+        const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+        selectAllCheckbox.checked = allChecked;
+    }
+
+    function updateSelectedFaceCount() {
+        const countSpan = document.getElementById('selectedFaceCount');
+        if (countSpan) {
+            countSpan.innerText = `已选择 ${selectedFaceIds.size} 条`;
+        }
+    }
+
+    function batchDeleteFaces() {
+        if (selectedFaceIds.size === 0) {
+            alert("请先选择要删除的人脸");
+            return;
+        }
+
+        if (!confirm(`确定要删除选中的 ${selectedFaceIds.size} 个人脸吗？此操作不可恢复！`)) {
+            return;
+        }
+
+        const idsArray = Array.from(selectedFaceIds);
+        let successCount = 0;
+        let failCount = 0;
+
+        // 逐个删除（因为后端API是单个删除）
+        Promise.all(idsArray.map(id =>
+            fetch(API_BASE + "/database/delete/" + id, {
+                method: "DELETE",
+                headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+            })
+            .then(r => r.json())
+            .then(d => {
+                if (d.success) successCount++;
+                else failCount++;
+            })
+            .catch(() => failCount++)
+        ))
+        .then(() => {
+            alert(`删除完成！成功：${successCount} 个，失败：${failCount} 个`);
+
+            // 清空选择
+            selectedFaceIds.clear();
+            updateSelectedFaceCount();
+
+            // 重新加载列表
+            loadFaceList();
+        });
+    }
+
+    function activityPage() {
+        return `
+        <div class="card">
+            <h2>活动管理</h2>
+
+            <div style="margin-bottom:20px;">
+                <h3>上传活动合照</h3>
+                <input type="text" id="activityName" placeholder="活动名称" style="margin-bottom:8px;">
+                <input type="file" id="activityPhoto" accept="image/*" style="margin-bottom:8px;">
+                <button class="primary" onclick="uploadActivity()">上传并识别</button>
+            </div>
+
+            <div style="margin-top:20px;">
+                <h3>活动列表</h3>
+                <div id="activityListContainer" style="margin-top:12px;">
+                    <p style="color:var(--muted);">加载中...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 参与统计 -->
+        <div class="card">
+            <h2>参与统计</h2>
+            <div style="margin-bottom:16px;">
+                <p id="activityStats" style="font-size:16px; margin-bottom:12px;">总活动：0 | 总参与：0 人次</p>
+            </div>
+
+            <!-- 统计图表 -->
+            <div class="grid" style="margin-bottom:20px;">
+                <div>
+                    <h3>学生参与次数排行（柱状图）</h3>
+                    <div style="height:300px;">
+                        <canvas id="studentParticipationChart"></canvas>
+                    </div>
+                </div>
+                <div>
+                    <h3>参与分布（饼图）</h3>
+                    <div style="height:300px;">
+                        <canvas id="participationPieChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 统计表格 -->
+            <div style="margin-top:20px;">
+                <h3>学生参与明细表</h3>
+                <div style="overflow-x:auto; margin-top:12px;">
+                    <table id="participationTable" style="width:100%; border-collapse:collapse; background:#0f141b; border-radius:8px;">
+                        <thead>
+                            <tr style="border-bottom:1px solid #333; text-align:left;">
+                                <th style="padding:12px;">排名</th>
+                                <th style="padding:12px;">姓名</th>
+                                <th style="padding:12px;">学号</th>
+                                <th style="padding:12px;">参与次数</th>
+                                <th style="padding:12px;">参与率</th>
+                            </tr>
+                        </thead>
+                        <tbody id="participationTableBody">
+                            <tr><td colspan="5" style="padding:20px; text-align:center;">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        `;
+    }
+
+    // ✅ 上传活动合照
+    function uploadActivity() {
+        const name = document.getElementById("activityName").value.trim();
+        const file = document.getElementById("activityPhoto").files[0];
+
+        if (!name) return alert("请输入活动名称");
+        if (!file) return alert("请选择合照");
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            fetch(API_BASE + "/activity/upload", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + localStorage.getItem("token")
+                },
+                body: JSON.stringify({
+                    name: name,
+                    image: reader.result.split(",")[1]
+                })
+            })
+            .then(r => r.json())
+            .then(d => {
+                if (d.error) throw new Error(d.error);
+                alert(`识别成功！参与人员：${d.participants.join(", ")}`);
+                loadActivityList();
+                loadActivityStats();
+            })
+            .catch(err => alert("上传失败：" + err.message));
+        };
+        reader.readAsDataURL(file);
+    }
+
+    // ✅ 加载活动列表
+    function loadActivityList() {
+        fetch(API_BASE + "/activity/list", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            const container = document.getElementById("activityListContainer");
+            if (!data || data.length === 0) {
+                container.innerHTML = "<p style='color:var(--muted);'>暂无活动记录</p>";
+                return;
+            }
+
+            container.innerHTML = data.map(activity => `
+                <div id="activity-${activity.id}" style="padding:12px; border:1px solid #232b36; border-radius:6px; margin-bottom:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <strong>${activity.activity_name}</strong>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <span style="color:var(--muted); font-size:12px;">${new Date(activity.created_at).toLocaleString()}</span>
+                            <button onclick="toggleActivityParticipants(${activity.id})" style="padding:4px 12px; font-size:12px; background:#4f8cff; border:none; border-radius:4px; color:white;">查看参与人员</button>
+                            <button onclick="deleteActivity(${activity.id})" style="padding:4px 12px; font-size:12px; background:#ff4444; border:none; border-radius:4px; color:white;">删除</button>
+                        </div>
+                    </div>
+                    <div id="participants-${activity.id}" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid #232b36;">
+                        <p style="color:var(--muted); font-size:13px; margin-bottom:8px;">加载中...</p>
+                    </div>
+                </div>
+            `).join('');
+        })
+        .catch(err => console.error("加载活动列表失败", err));
+    }
+
+    // ✅ 切换显示活动参与人员
+    function toggleActivityParticipants(activityId) {
+        const participantsDiv = document.getElementById(`participants-${activityId}`);
+
+        if (participantsDiv.style.display === 'none') {
+            // 展开并加载参与人员
+            participantsDiv.style.display = 'block';
+            loadActivityParticipants(activityId);
+        } else {
+            // 收起
+            participantsDiv.style.display = 'none';
+        }
+    }
+
+    // ✅ 加载活动参与人员详情
+    function loadActivityParticipants(activityId) {
+        const participantsDiv = document.getElementById(`participants-${activityId}`);
+        participantsDiv.innerHTML = '<p style="color:var(--muted); font-size:13px;">加载中...</p>';
+
+        fetch(API_BASE + `/activity/${activityId}/participants`, {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (!data || data.length === 0) {
+                participantsDiv.innerHTML = "<p style='color:var(--muted); font-size:13px;'>该活动暂无参与人员</p>";
+                return;
+            }
+
+            // 获取人脸库数据以显示头像
+            fetch(API_BASE + "/database/list", {
+                headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+            })
+            .then(r => r.json())
+            .then(faceData => {
+                const faceMap = {};
+                if (faceData.faces) {
+                    faceData.faces.forEach(f => {
+                        faceMap[f.student_id] = f.avatar;
+                    });
+                }
+
+                participantsDiv.innerHTML = `
+                    <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">共 ${data.length} 人参与</p>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px;">
+                        ${data.map(p => `
+                            <div style="display:flex; align-items:center; gap:10px; padding:8px; background:#0f141b; border-radius:6px;">
+                                ${faceMap[p.student_id] ?
+                                    `<img src="${faceMap[p.student_id]}" style="width:40px; height:40px; border-radius:50%; object-fit:cover;">` :
+                                    `<div style="width:40px; height:40px; border-radius:50%; background:#2a3340; display:flex; align-items:center; justify-content:center; font-size:20px;">👤</div>`
+                                }
+                                <div style="flex:1; min-width:0;">
+                                    <div style="font-weight:bold; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}</div>
+                                    <div style="color:var(--muted); font-size:12px;">${p.student_id || '—'}</div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            });
+        })
+        .catch(err => {
+            participantsDiv.innerHTML = `<p style='color:#ff4444; font-size:13px;'>加载失败：${err.message}</p>`;
+        });
+    }
+
+    // ✅ 删除活动
+    function deleteActivity(activityId) {
+        if (!confirm("确定要删除这个活动吗？此操作不可恢复！")) {
+            return;
+        }
+
+        fetch(API_BASE + `/activity/delete/${activityId}`, {
+            method: "DELETE",
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                alert("删除失败：" + data.error);
+                return;
+            }
+            alert("删除成功");
+            loadActivityList();
+            loadActivityStats();
+        })
+        .catch(err => alert("删除失败：" + err.message));
+    }
+
+    // ✅ 查看活动参与人员（旧版弹窗方式 - 保留作为备用）
+    function viewActivityParticipants(activityId) {
+        fetch(API_BASE + `/activity/${activityId}/participants`, {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (!data || data.length === 0) {
+                alert("该活动暂无参与人员");
+                return;
+            }
+            const names = data.map(p => p.name).join("\n");
+            alert(`参与人员（${data.length}人）：\n${names}`);
+        })
+        .catch(err => alert("查询失败：" + err.message));
+    }
+
+    // ✅ 加载活动统计
+    let participationBarChart = null;
+    let participationPieChart = null;
+
+    function loadActivityStats() {
+        // 获取所有活动和参与数据
+        Promise.all([
+            fetch(API_BASE + "/activity/list", {
+                headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+            }).then(r => r.json()),
+            fetch(API_BASE + "/database/list", {
+                headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+            }).then(r => r.json())
+        ])
+        .then(([activities, faceData]) => {
+            if (!activities || activities.length === 0) {
+                document.getElementById("activityStats").innerText = "总活动：0 | 总参与：0 人次";
+                return;
+            }
+
+            // 获取所有活动的参与人员
+            const participantPromises = activities.map(activity =>
+                fetch(API_BASE + `/activity/${activity.id}/participants`, {
+                    headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+                }).then(r => r.json())
+            );
+
+            Promise.all(participantPromises).then(participantsData => {
+                // 统计每个学生的参与次数
+                const studentStats = {};
+                let totalParticipants = 0;
+
+                participantsData.forEach(participants => {
+                    if (participants && participants.length > 0) {
+                        participants.forEach(p => {
+                            const key = p.student_id || p.name;
+                            if (!studentStats[key]) {
+                                studentStats[key] = {
+                                    name: p.name,
+                                    student_id: p.student_id,
+                                    count: 0
+                                };
+                            }
+                            studentStats[key].count++;
+                            totalParticipants++;
+                        });
+                    }
+                });
+
+                // 更新统计数字
+                document.getElementById("activityStats").innerText =
+                    `总活动：${activities.length} | 总参与：${totalParticipants} 人次 | 参与学生：${Object.keys(studentStats).length} 人`;
+
+                // 生成统计表格
+                generateParticipationTable(studentStats, activities.length);
+
+                // 生成图表
+                generateParticipationCharts(studentStats, activities.length);
+            });
+        })
+        .catch(err => console.error("加载统计失败", err));
+    }
+
+    // 生成参与明细表
+    function generateParticipationTable(studentStats, totalActivities) {
+        const tbody = document.getElementById("participationTableBody");
+        if (!tbody) return;
+
+        const sortedStudents = Object.values(studentStats).sort((a, b) => b.count - a.count);
+
+        if (sortedStudents.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="padding:20px; text-align:center;">暂无数据</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = sortedStudents.map((student, index) => {
+            const rate = ((student.count / totalActivities) * 100).toFixed(1);
+            const rankColor = index === 0 ? '#FFD700' : index === 1 ? '#C0C0C0' : index === 2 ? '#CD7F32' : 'inherit';
+
+            return `
+                <tr style="border-bottom:1px solid #2a3340;">
+                    <td style="padding:12px; color:${rankColor}; font-weight:bold;">${index + 1}</td>
+                    <td style="padding:12px;">${student.name}</td>
+                    <td style="padding:12px;">${student.student_id || '—'}</td>
+                    <td style="padding:12px; font-weight:bold; color:#4f8cff;">${student.count}</td>
+                    <td style="padding:12px;">${rate}%</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    // 生成参与统计图表
+    function generateParticipationCharts(studentStats, totalActivities) {
+        const sortedStudents = Object.values(studentStats).sort((a, b) => b.count - a.count);
+
+        // 柱状图 - 显示前10名
+        const top10 = sortedStudents.slice(0, 10);
+        const barCtx = document.getElementById("studentParticipationChart");
+        if (barCtx) {
+            if (participationBarChart) participationBarChart.destroy();
+
+            participationBarChart = new Chart(barCtx.getContext("2d"), {
+                type: "bar",
+                data: {
+                    labels: top10.map(s => s.name),
+                    datasets: [{
+                        label: "参与次数",
+                        data: top10.map(s => s.count),
+                        backgroundColor: "#4f8cff",
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const rate = ((context.parsed.y / totalActivities) * 100).toFixed(1);
+                                    return `参与次数: ${context.parsed.y} (${rate}%)`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: { stepSize: 1 }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 饼图 - 参与分布
+        const pieCtx = document.getElementById("participationPieChart");
+        if (pieCtx) {
+            if (participationPieChart) participationPieChart.destroy();
+
+            // 按参与次数分组
+            const distribution = {
+                '高频参与 (≥80%)': 0,
+                '中频参与 (50-79%)': 0,
+                '低频参与 (20-49%)': 0,
+                '偶尔参与 (<20%)': 0
+            };
+
+            sortedStudents.forEach(s => {
+                const rate = (s.count / totalActivities) * 100;
+                if (rate >= 80) distribution['高频参与 (≥80%)']++;
+                else if (rate >= 50) distribution['中频参与 (50-79%)']++;
+                else if (rate >= 20) distribution['低频参与 (20-49%)']++;
+                else distribution['偶尔参与 (<20%)']++;
+            });
+
+            participationPieChart = new Chart(pieCtx.getContext("2d"), {
+                type: "pie",
+                data: {
+                    labels: Object.keys(distribution),
+                    datasets: [{
+                        data: Object.values(distribution),
+                        backgroundColor: ["#2ecc71", "#4f8cff", "#ffab00", "#ff4444"],
+                        borderWidth: 2,
+                        borderColor: "#0b0f14"
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: "bottom" }
+                    }
+                }
+            });
+        }
+    }
+
+    function emotionPage() {
+        return `
+        <div class="card">
+            <h2>情绪统计分析</h2>
+
+            <!-- 查询条件区域 -->
+            <div style="display:flex; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+                <div style="flex:1; min-width:160px;">
+                    <h3>选择学生（学号）</h3>
+                    <select id="studentSelect" style="padding:10px; border-radius:6px; background:#0f141b; color:#e6edf3; border:1px solid #232b36; width:100%;">
+                        <option value="">全部学生</option>
+                    </select>
+                </div>
+                <div style="flex:1; min-width:140px;">
+                    <h3>开始日期</h3>
+                    <input type="date" id="emotionStartDate">
+                </div>
+                <div style="flex:1; min-width:140px;">
+                    <h3>结束日期</h3>
+                    <input type="date" id="emotionEndDate">
+                </div>
+                <div style="display:flex; align-items:flex-end; min-width:120px;">
+                    <button class="primary" onclick="queryEmotionData()">查询</button>
+                </div>
+            </div>
+
+            <!-- 图表区域 -->
+            <div class="grid">
+                <div>
+                    <h3>整体情绪分布（饼图）</h3>
+                    <div style="height:260px;">
+                        <canvas id="emotionPieChart"></canvas>
+                    </div>
+                </div>
+                <div>
+                    <h3>情绪数量统计（柱状图）</h3>
+                    <div style="height:260px;">
+                        <canvas id="emotionBarChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 个人情绪历史 -->
+        <div class="card">
+            <h2>个人情绪变化趋势</h2>
+            <div style="height:300px;">
+                <canvas id="studentEmotionLineChart"></canvas>
+            </div>
+        </div>
+        `;
+    }
+
+    // 全局图表对象（防止重复创建）
+    let emotionPieChart = null;
+    let emotionBarChart = null;
+    let studentLineChart = null;
+
+    // 页面加载时：获取学生列表 + 初始化情绪统计
+    function loadEmotionStats() {
+        loadStudentList(); // 加载学生下拉框
+        queryEmotionData(); // 默认加载全部情绪统计
+    }
+
+    // 1. 加载学生列表（学号下拉框）
+    function loadStudentList() {
+        console.log("开始加载学生列表...");
+        fetch(API_BASE + "/students/all-with-faces", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(res => {
+            console.log("API响应状态:", res.status);
+            return res.json();
+        })
+        .then(data => {
+            console.log("获取到的学生数据:", data);
+            const select = document.getElementById("studentSelect");
+            if (!select) {
+                console.error("找不到studentSelect元素");
+                return;
+            }
+
+            // ✅ 清空旧选项（保留"全部学生"）
+            select.innerHTML = '<option value="">全部学生</option>';
+
+            if (data.students && data.students.length > 0) {
+                console.log("添加学生选项，数量:", data.students.length);
+                data.students.forEach(s => {
+                    const opt = document.createElement("option");
+                    opt.value = s.student_id;
+                    opt.innerText = `${s.name} (${s.student_id})`;
+                    select.appendChild(opt);
+                });
+            } else {
+                console.warn("没有学生数据");
+            }
+        })
+        .catch(err => {
+            console.error("加载学生列表失败:", err);
+        });
+    }
+
+    // 2. 查询情绪数据（根据学生 + 日期）
+    function queryEmotionData() {
+        const studentId = document.getElementById("studentSelect").value;
+        const start = document.getElementById("emotionStartDate").value;
+        const end = document.getElementById("emotionEndDate").value;
+
+        // 先拿全部考勤记录，前端自己筛选（最稳）
+        fetch(API_BASE + "/attendance/records", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(res => res.json())
+        .then(data => {
+            let filtered = [...data];
+
+            // 按学生筛选
+            if (studentId) {
+                filtered = filtered.filter(i => i.student_id == studentId);
+            }
+
+            // ✅ 修复日期筛选：提取日期部分进行比较
+            if (start) {
+                filtered = filtered.filter(i => {
+                    const recordDate = (i.time || "").split("T")[0];
+                    return recordDate >= start;
+                });
+            }
+            if (end) {
+                filtered = filtered.filter(i => {
+                    const recordDate = (i.time || "").split("T")[0];
+                    return recordDate <= end;
+                });
+            }
+
+            // 统计情绪
+            const stats = {};
+            filtered.forEach(i => {
+                const e = i.emotion || "unknown";
+                stats[e] = (stats[e] || 0) + 1;
+            });
+
+            // 绘制图表
+            drawEmotionPieChart(stats);
+            drawEmotionBarChart(stats);
+            drawStudentEmotionLine(filtered); // 直接给折线图用
+        });
+    }
+
+    // 3. 绘制情绪分布饼图
+    function drawEmotionPieChart(stats) {
+        const ctx = document.getElementById("emotionPieChart").getContext("2d");
+        if (emotionPieChart) emotionPieChart.destroy();
+
+        const labels = Object.keys(stats);
+        const values = Object.values(stats);
+        const colors = ["#4f8cff", "#2ecc71", "#ffab00", "#ff4444", "#9b59b6"];
+
+        emotionPieChart = new Chart(ctx, {
+            type: "pie",
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: values,
+                    backgroundColor: colors,
+                    borderWidth: 1
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+
+    // 4. 绘制情绪柱状图
+    function drawEmotionBarChart(stats) {
+        const ctx = document.getElementById("emotionBarChart").getContext("2d");
+        if (emotionBarChart) emotionBarChart.destroy();
+
+        emotionBarChart = new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(stats),
+                datasets: [{
+                    label: "情绪出现次数",
+                    data: Object.values(stats),
+                    backgroundColor: "#4f8cff"
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+
+    
+
+    // 6. 个人情绪变化趋势（时间轴）
+    function drawStudentEmotionLine(history) {
+        const ctx = document.getElementById("studentEmotionLineChart").getContext("2d");
+        if (studentLineChart) studentLineChart.destroy();
+
+        if (!history || history.length === 0) {
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.fillStyle = "#8b98a5";
+            ctx.textAlign = "center";
+            ctx.fillText("暂无打卡记录", ctx.canvas.width / 2, ctx.canvas.height / 2);
+            return;
+        }
+
+        // 按时间排序
+        history = history.sort((a, b) => new Date(a.time) - new Date(b.time));
+
+        const times = history.map(i => i.time);
+        const emotions = history.map(i => i.emotion);
+
+        // 情绪分数
+        const score = { happy: 5, neutral: 3, sad: 1, angry: 0 };
+        const values = emotions.map(e => score[e] || 2);
+
+        studentLineChart = new Chart(ctx, {
+            type: "line",
+            data: {
+                labels: times,
+                datasets: [{
+                    label: "情绪变化趋势",
+                    data: values,
+                    borderColor: "#4f8cff",
+                    backgroundColor: "rgba(79,140,255,0.3)",
+                    tension: 0.4,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false
+            }
+        });
+    }
+
+    //=========个人中心=================
+        // 个人情绪图表实例
+    let profileEmotionChart = null;
+
+    // ======================
+    // 个人中心页面（学生专用）
+    // ======================
+    function profilePage() {
+        const user = JSON.parse(localStorage.getItem("user"));
+        const isStudent = user.role === "student";
+
+        if (isStudent) {
+            // 学生版个人中心
+            return `
+            <div class="grid">
+                <!-- 1. 个人信息卡片 -->
+                <div class="card">
+                    <h2>个人信息</h2>
+                    <div style="display:flex; align-items:center; gap:16px; margin-bottom:20px;">
+                        <div id="profileAvatar" style="width:80px; height:80px; border-radius:50%; background:#2a3340; display:flex; align-items:center; justify-content:center; font-size:32px;">
+                            👤
+                        </div>
+                        <div>
+                            <h3>${user.name}</h3>
+                            <p style="margin:4px 0; color:var(--muted);">学号：${user.student_id || "未绑定"}</p>
+                            <p style="margin:4px 0; color:var(--muted);">班级：计算机科学与技术</p>
+                            <p style="margin:4px 0; color:var(--muted);">权限：学生</p>
+                        </div>
+                    </div>
+                    <button onclick="showChangePasswordDialog()" style="margin-top:12px; background:#4f8cff; border:none; padding:10px 16px; border-radius:6px; color:white;">修改密码</button>
+                </div>
+
+                <!-- 2. 考勤统计 -->
+                <div class="card">
+                    <h2>考勤统计</h2>
+                    <p id="attendanceCount" style="font-size:18px; margin:8px 0;">总打卡：加载中...</p>
+                    <p id="attendanceRate" style="font-size:18px; margin:8px 0;">出勤率：加载中...</p>
+                    <p style="color:var(--muted); margin-top:10px;">数据统计自所有打卡记录</p>
+                </div>
+
+                <!-- 3. 活动参与 -->
+                <div class="card">
+                    <h2>活动参与</h2>
+                    <p id="activityCount" style="font-size:18px; margin:8px 0;">参与活动：0 次</p>
+                    <div id="activityList" style="margin-top:12px; color:var(--muted);">
+                        暂无活动记录
+                    </div>
+                </div>
+
+                <!-- 4. 个人情绪统计 -->
+                <div class="card">
+                    <h2>我的情绪分布</h2>
+                    <div style="height:260px;">
+                        <canvas id="profileEmotionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. 个人考勤记录 -->
+            <div class="card">
+                <h2>我的考勤记录</h2>
+                <div style="overflow-x:auto;">
+                    <table style="width:100%; border-collapse:collapse; background:#0f141b; border-radius:8px;">
+                        <thead>
+                            <tr style="border-bottom:1px solid #333; text-align:left;">
+                                <th style="padding:12px;">打卡时间</th>
+                                <th style="padding:12px;">状态</th>
+                                <th style="padding:12px;">活体得分</th>
+                                <th style="padding:12px;">情绪</th>
+                            </tr>
+                        </thead>
+                        <tbody id="profileRecordBody">
+                            <tr><td colspan="4" style="padding:20px; text-align:center;">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            `;
+        } else {
+            // 教师版个人中心
+            return `
+            <div class="card">
+                <h2>个人信息</h2>
+                <div style="display:flex; align-items:center; gap:16px; margin-bottom:20px;">
+                    <div style="width:80px; height:80px; border-radius:50%; background:#2a3340; display:flex; align-items:center; justify-content:center; font-size:32px;">
+                        👨‍🏫
+                    </div>
+                    <div>
+                        <h3>${user.name}</h3>
+                        <p style="margin:4px 0; color:var(--muted);">账号：${user.username || "teacher"}</p>
+                        <p style="margin:4px 0; color:var(--muted);">权限：教师/管理员</p>
+                        <p style="margin:4px 0; color:var(--muted);">可管理所有学生数据、活动和考勤记录</p>
+                    </div>
+                </div>
+                <button onclick="showChangePasswordDialog()" style="margin-top:12px; background:#4f8cff; border:none; padding:10px 16px; border-radius:6px; color:white;">修改密码</button>
+            </div>
+
+            <div class="card">
+                <h2>系统统计</h2>
+                <div class="grid">
+                    <div style="padding:20px; background:#0f141b; border-radius:8px; text-align:center;">
+                        <h3 style="color:var(--muted); font-size:14px; margin-bottom:8px;">人脸库总数</h3>
+                        <p id="totalFaces" style="font-size:32px; font-weight:bold; color:#4f8cff;">-</p>
+                    </div>
+                    <div style="padding:20px; background:#0f141b; border-radius:8px; text-align:center;">
+                        <h3 style="color:var(--muted); font-size:14px; margin-bottom:8px;">考勤记录总数</h3>
+                        <p id="totalRecords" style="font-size:32px; font-weight:bold; color:#2ecc71;">-</p>
+                    </div>
+                    <div style="padding:20px; background:#0f141b; border-radius:8px; text-align:center;">
+                        <h3 style="color:var(--muted); font-size:14px; margin-bottom:8px;">活动总数</h3>
+                        <p id="totalActivities" style="font-size:32px; font-weight:bold; color:#ffab00;">-</p>
+                    </div>
+                    <div style="padding:20px; background:#0f141b; border-radius:8px; text-align:center;">
+                        <h3 style="color:var(--muted); font-size:14px; margin-bottom:8px;">今日打卡</h3>
+                        <p id="todayCheckins" style="font-size:32px; font-weight:bold; color:#9b59b6;">-</p>
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+    }
+
+    // ======================
+    // 加载个人中心所有数据
+    // ======================
+    function loadProfileData() {
+        const user = JSON.parse(localStorage.getItem("user"));
+        const isStudent = user.role === "student";
+
+        if (isStudent) {
+            // 学生加载个人数据
+            const sid = user.student_id;
+
+            // 1. 加载人脸头像
+            fetch(API_BASE + "/database/list", {
+                headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+            })
+            .then(res => res.json())
+            .then(data => {
+                const face = data.faces?.find(f => f.student_id == sid);
+                if (face && face.avatar) {
+                    document.getElementById("profileAvatar").innerHTML =
+                        `<img src="${face.avatar}" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">`;
+                }
+            });
+
+            // 2. 加载个人考勤记录
+            fetch(API_BASE + "/attendance/records", {
+                headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+            })
+            .then(res => res.json())
+            .then(data => {
+                const myRecords = data.filter(item => item.student_id == sid);
+                renderProfileRecords(myRecords);
+                calcAttendanceStats(myRecords);
+                drawProfileEmotionChart(myRecords);
+            });
+        } else {
+            // 教师加载系统统计
+            loadTeacherStats();
+        }
+    }
+
+    // 教师统计数据
+    function loadTeacherStats() {
+        // 加载人脸库总数
+        fetch(API_BASE + "/database/list", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById("totalFaces").innerText = data.faces?.length || 0;
+        });
+
+        // 加载考勤记录总数和今日打卡
+        fetch(API_BASE + "/attendance/records", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById("totalRecords").innerText = data.length || 0;
+
+            const today = new Date().toISOString().split('T')[0];
+            const todayRecords = data.filter(r => r.time?.startsWith(today));
+            document.getElementById("todayCheckins").innerText = todayRecords.length;
+        });
+
+        // 加载活动总数
+        fetch(API_BASE + "/activity/list", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById("totalActivities").innerText = data.length || 0;
+        });
+    }
+
+    // 修改密码对话框
+    function showChangePasswordDialog() {
+        const oldPassword = prompt("请输入当前密码：");
+        if (!oldPassword) return;
+
+        const newPassword = prompt("请输入新密码（至少6位）：");
+        if (!newPassword || newPassword.length < 6) {
+            alert("新密码至少需要6位");
+            return;
+        }
+
+        const confirmPassword = prompt("请再次输入新密码：");
+        if (newPassword !== confirmPassword) {
+            alert("两次输入的密码不一致");
+            return;
+        }
+
+        fetch(API_BASE + "/auth/change-password", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({
+                old_password: oldPassword,
+                new_password: newPassword
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                alert("修改失败：" + data.error);
+            } else {
+                alert("密码修改成功，请重新登录");
+                logout();
+            }
+        })
+        .catch(() => alert("修改失败，请检查网络"));
+    }
+
+    // ======================
+    // 学生账号管理功能
+    // ======================
+    let allStudents = [];
+
+    function loadStudentAccountList() {
+        fetch(API_BASE + "/students/list", {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            allStudents = data.students || [];
+            renderStudentTable(allStudents);
+        })
+        .catch(err => {
+            console.error("加载学生列表失败:", err);
+            document.getElementById("studentListBody").innerHTML =
+                '<tr><td colspan="4" style="padding:20px; text-align:center; color:red;">加载失败</td></tr>';
+        });
+    }
+
+    function renderStudentTable(students) {
+        const tbody = document.getElementById("studentListBody");
+        if (!students || students.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" style="padding:20px; text-align:center;">暂无学生账号</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = students.map(s => `
+            <tr style="border-bottom:1px solid #2a3340;">
+                <td style="padding:12px;"><strong>${s.student_id}</strong></td>
+                <td style="padding:12px;">${s.name}</td>
+                <td style="padding:12px; color:var(--muted); font-size:13px;">${s.created_at ? new Date(s.created_at).toLocaleString() : '-'}</td>
+                <td style="padding:12px;">
+                    <button onclick="resetStudentPassword('${s.student_id}')" style="padding:6px 12px; background:#4f8cff; border:none; border-radius:4px; margin-right:6px; color:white;">重置密码</button>
+                    <button onclick="deleteStudent('${s.student_id}')" style="padding:6px 12px; background:#ff4444; border:none; border-radius:4px; color:white;">删除</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function searchStudents() {
+        const keyword = document.getElementById("searchStudentInput").value.trim().toLowerCase();
+        if (!keyword) {
+            renderStudentTable(allStudents);
+            return;
+        }
+
+        const filtered = allStudents.filter(s =>
+            s.student_id.toLowerCase().includes(keyword) ||
+            s.name.toLowerCase().includes(keyword)
+        );
+        renderStudentTable(filtered);
+    }
+
+    function addStudent() {
+        const studentId = document.getElementById("newStudentId").value.trim();
+        const name = document.getElementById("newStudentName").value.trim();
+        const password = document.getElementById("newStudentPassword").value.trim() || "123456";
+
+        if (!studentId || !name) {
+            alert("请填写学号和姓名");
+            return;
+        }
+
+        fetch(API_BASE + "/students/add", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({ student_id: studentId, name: name, password: password })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                alert("添加失败：" + data.error);
+            } else {
+                alert("添加成功");
+                document.getElementById("newStudentId").value = "";
+                document.getElementById("newStudentName").value = "";
+                document.getElementById("newStudentPassword").value = "123456";
+                loadStudentAccountList();
+            }
+        })
+        .catch(() => alert("添加失败，请检查网络"));
+    }
+
+    function resetStudentPassword(studentId) {
+        if (!confirm(`确定要重置学号 ${studentId} 的密码为 123456 吗？`)) {
+            return;
+        }
+
+        fetch(API_BASE + "/students/reset-password", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({ student_id: studentId })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                alert("重置失败：" + data.error);
+            } else {
+                alert("密码已重置为 123456");
+            }
+        })
+        .catch(() => alert("重置失败，请检查网络"));
+    }
+
+    function deleteStudent(studentId) {
+        if (!confirm(`确定要删除学号 ${studentId} 的账号吗？此操作不可恢复！`)) {
+            return;
+        }
+
+        fetch(API_BASE + "/students/delete/" + studentId, {
+            method: "DELETE",
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                alert("删除失败：" + data.error);
+            } else {
+                alert("删除成功");
+                loadStudentAccountList();
+            }
+        })
+        .catch(() => alert("删除失败，请检查网络"));
+    }
+
+    function syncStudentsFromFaces() {
+        if (!confirm("此操作将从人脸库中同步所有有学号的记录，为没有账号的学生创建账号（默认密码123456）。确定继续吗？")) {
+            return;
+        }
+
+        fetch(API_BASE + "/students/sync-from-faces", {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.error) {
+                alert("同步失败：" + data.error);
+            } else {
+                alert(`同步完成！新增 ${data.created} 个账号，跳过 ${data.skipped} 个已存在的账号`);
+                loadStudentAccountList();
+            }
+        })
+        .catch(() => alert("同步失败，请检查网络"));
+    }
+
+    // 渲染个人考勤记录
+    function renderProfileRecords(records) {
+        const tbody = document.getElementById("profileRecordBody");
+        if (!records.length) {
+            tbody.innerHTML = `<tr><td colspan="4" style="padding:20px; text-align:center;">暂无打卡记录</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = records.sort((a, b) => new Date(b.time) - new Date(a.time)).map(i => {
+            const live = parseFloat(i.liveness || 0);
+            const status = live >= 0.6 ? "✅ 正常" : "⚠️ 可疑";
+            return `
+            <tr style="border-bottom:1px solid #2a3340;">
+                <td style="padding:12px;">${i.time}</td>
+                <td style="padding:12px; color:${live >= 0.6 ? "#2ecc71" : "#ffab00"};">${status}</td>
+                <td style="padding:12px;">${live.toFixed(2)}</td>
+                <td style="padding:12px;">${i.emotion || "未知"}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    // 计算出勤率
+    function calcAttendanceStats(records) {
+        const total = records.length;
+        const normal = records.filter(i => parseFloat(i.liveness || 0) >= 0.6).length;
+        const rate = total > 0 ? ((normal / total) * 100).toFixed(1) : 0;
+
+        document.getElementById("attendanceCount").innerText = `总打卡：${total} 次`;
+        document.getElementById("attendanceRate").innerText = `出勤率：${rate}%`;
+        document.getElementById("activityCount").innerText = `参与活动：${Math.floor(total / 5)} 次`;
+    }
+
+    // 绘制个人情绪饼图
+    function drawProfileEmotionChart(records) {
+        const stats = {};
+        records.forEach(i => {
+            const e = i.emotion || "unknown";
+            stats[e] = (stats[e] || 0) + 1;
+        });
+
+        const ctx = document.getElementById("profileEmotionChart").getContext("2d");
+        if (profileEmotionChart) profileEmotionChart.destroy();
+
+        profileEmotionChart = new Chart(ctx, {
+            type: "pie",
+            data: {
+                labels: Object.keys(stats),
+                datasets: [{
+                    data: Object.values(stats),
+                    backgroundColor: ["#4f8cff", "#2ecc71", "#ffab00", "#ff4444"],
+                    borderWidth: 1
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+
+    function logout() {
+        localStorage.clear();
+        location.href = "login.html";
+    }
+
+    function startCamera() {
+        const video = document.getElementById("video");
+        const canvas = document.getElementById("faceCanvas");
+
+        navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+            .then(stream => {
+                video.srcObject = stream;
+                videoStream = stream;
+
+                // 等待视频元数据加载完成后设置canvas尺寸
+                video.onloadedmetadata = () => {
+                    video.play();
+                    // 设置canvas尺寸与video显示尺寸一致
+                    setTimeout(() => {
+                        canvas.width = video.clientWidth;
+                        canvas.height = video.clientHeight;
+                        canvas.style.width = video.clientWidth + 'px';
+                        canvas.style.height = video.clientHeight + 'px';
+                    }, 100);
+                };
+            })
+            .catch(() => alert("请允许摄像头权限"));
+    }
+
+    function toggleAutoCapture() {
+        const btn = document.getElementById("autoBtn");
+        const statusDiv = document.getElementById("captureStatus");
+
+        autoCapture = !autoCapture;
+
+        if (autoCapture) {
+            btn.innerText = "停止自动捕捉";
+            btn.style.background = "#ff4444";
+            statusDiv.style.display = "block";
+            startAutoCapture();
+        } else {
+            btn.innerText = "启动自动捕捉";
+            btn.style.background = "#2ecc71";
+            statusDiv.style.display = "none";
+            stopAutoCapture();
+        }
+    }
+
+    function startAutoCapture() {
+        const video = document.getElementById("video");
+        const canvas = document.getElementById("faceCanvas");
+        const ctx = canvas.getContext("2d");
+        const statusDiv = document.getElementById("captureStatus");
+
+        if (!video.srcObject) {
+            alert("请先开启摄像头");
+            toggleAutoCapture();
+            return;
+        }
+
+        // 每1500ms检测一次人脸（降低频率，避免闪烁）
+        autoCaptureInterval = setInterval(() => {
+            if (!autoCapture) return;
+
+            // 简单的人脸检测（使用后端API）
+            detectAndCapture(video, canvas, ctx, statusDiv);
+        }, 1500);
+    }
+
+    function stopAutoCapture() {
+        if (autoCaptureInterval) {
+            clearInterval(autoCaptureInterval);
+            autoCaptureInterval = null;
+        }
+
+        const canvas = document.getElementById("faceCanvas");
+        if (canvas) {
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+    }
+
+    function detectAndCapture(video, canvas, ctx, statusDiv) {
+        // 防止频繁打卡（至少间隔5秒）
+        const now = Date.now();
+        if (now - lastCaptureTime < 5000) {
+            statusDiv.innerText = `等待中... (${Math.ceil((5000 - (now - lastCaptureTime)) / 1000)}s)`;
+            statusDiv.style.background = "rgba(255,171,0,0.8)";
+            return;
+        }
+
+        statusDiv.innerText = "🔍 检测人脸中...";
+        statusDiv.style.background = "rgba(79,140,255,0.8)";
+
+        // 获取当前帧 - 使用video的实际尺寸，提高图像质量
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = video.videoWidth;
+        tempCanvas.height = video.videoHeight;
+        const tempCtx = tempCanvas.getContext("2d");
+        tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+
+        // ✅ 提高JPEG质量到0.95，确保人脸检测成功
+        const imageBase64 = tempCanvas.toDataURL("image/jpeg", 0.95).split(",")[1];
+
+        console.log(`发送图像尺寸: ${tempCanvas.width}x${tempCanvas.height}, Base64长度: ${imageBase64.length}`);
+
+        // 调用后端检测人脸 - 使用更低的阈值
+        fetch(API_BASE + "/recognize", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({ image: imageBase64, threshold: 0.3 })
+        })
+        .then(res => res.json())
+        .then(data => {
+            console.log("检测结果:", data);
+
+            if (data.detected_faces > 0) {
+                statusDiv.innerText = `✅ 检测到 ${data.detected_faces} 张人脸`;
+                statusDiv.style.background = "rgba(46,204,113,0.8)";
+
+                // 清除之前的绘制
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // 计算缩放比例（video实际尺寸 vs 显示尺寸）
+                const scaleX = canvas.width / video.videoWidth;
+                const scaleY = canvas.height / video.videoHeight;
+
+                // 绘制人脸框
+                ctx.strokeStyle = "#2ecc71";
+                ctx.lineWidth = 3;
+                ctx.font = "20px Arial";
+                ctx.fillStyle = "#2ecc71";
+
+                data.results.forEach(face => {
+                    const box = face.box;
+                    // 应用缩放
+                    const x = box[0] * scaleX;
+                    const y = box[1] * scaleY;
+                    const w = (box[2] - box[0]) * scaleX;
+                    const h = (box[3] - box[1]) * scaleY;
+
+                    ctx.strokeRect(x, y, w, h);
+                    ctx.fillText(`#${face.index}`, x, y - 5);
+                });
+
+                // 自动打卡
+                setTimeout(() => {
+                    statusDiv.innerText = "📸 自动打卡中...";
+                    statusDiv.style.background = "rgba(79,140,255,0.8)";
+                    doCheckin(true);
+                    lastCaptureTime = Date.now();
+                }, 800);
+            } else {
+                statusDiv.innerText = "⚠️ 未检测到人脸";
+                statusDiv.style.background = "rgba(255,171,0,0.8)";
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+        })
+        .catch(err => {
+            console.error("检测失败:", err);
+            statusDiv.innerText = "❌ 检测失败";
+            statusDiv.style.background = "rgba(255,68,68,0.8)";
+        });
+    }
+
+    function doCheckin(isAuto = false) {
+        const resultArea = document.getElementById("resultArea");
+        const video = document.getElementById("video");
+
+        if (!isAuto) {
+            resultArea.innerText = "打卡中...";
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
+        const imageBase64 = canvas.toDataURL("image/jpeg").split(",")[1];
+
+        fetch(API_BASE + "/attendance/checkin", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + localStorage.getItem("token")
+            },
+            body: JSON.stringify({ image: imageBase64 })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.error) {
+                resultArea.innerHTML = `❌ 失败：${data.error}`;
+                if (isAuto) {
+                    const statusDiv = document.getElementById("captureStatus");
+                    if (statusDiv) {
+                        statusDiv.innerText = `❌ ${data.error}`;
+                        statusDiv.style.background = "rgba(255,68,68,0.8)";
+                    }
+                }
+                return;
+            }
+            resultArea.innerHTML = `
+                ✅ 打卡成功！${isAuto ? '(自动)' : ''}<br>
+                姓名：${data.name}<br>
+                学号：${data.student_id || '未设置'}<br>
+                置信度：${(data.confidence * 100).toFixed(2)}%<br>
+                情绪：${data.emotion}<br>
+                活体得分：${data.liveness}<br>
+                时间：${new Date().toLocaleString()}
+            `;
+
+            if (isAuto) {
+                const statusDiv = document.getElementById("captureStatus");
+                if (statusDiv) {
+                    statusDiv.innerText = `✅ 打卡成功 - ${data.name}`;
+                    statusDiv.style.background = "rgba(46,204,113,0.8)";
+                }
+            }
+        })
+        .catch(() => {
+            resultArea.innerHTML = "❌ 网络错误";
+            if (isAuto) {
+                const statusDiv = document.getElementById("captureStatus");
+                if (statusDiv) {
+                    statusDiv.innerText = "❌ 网络错误";
+                    statusDiv.style.background = "rgba(255,68,68,0.8)";
+                }
+            }
+        });
+    }
+
+    function enrollSingle() {
+        const name = document.getElementById("enrollName").value;
+        const student_id = document.getElementById("enrollId").value;  // ✅ 拿到学号
+        const file = document.getElementById("enrollFile").files[0];
+        
+        if (!name || !student_id || !file) return alert("请完善姓名、学号、图片");
+        
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            fetch(API_BASE + "/enroll/single", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + localStorage.getItem("token")
+                },
+                // ✅ 关键：加上 student_id
+                body: JSON.stringify({ 
+                    name: name, 
+                    student_id: student_id,  // 👈 这里修好了
+                    image: reader.result.split(",")[1] 
+                })
+            })
+            .then(res=>res.json())
+            .then(d=>{
+                if(d.error){
+                    alert("失败："+d.error);
+                }else{
+                    alert("录入成功！");
+                }
+            })
+            .catch(()=>alert("请求失败"));
+        };
+        reader.readAsDataURL(file);
+    }
+
+
+
+    function exportRecords() {
+        // ✅ 获取当前筛选条件
+        const startDate = document.getElementById("startDate").value;
+        const endDate = document.getElementById("endDate").value;
+        const key = document.getElementById("searchKey").value.trim();
+
+        // ✅ 构建查询参数
+        const params = new URLSearchParams();
+        if (startDate) params.append('start_date', startDate);
+        if (endDate) params.append('end_date', endDate);
+        if (key) params.append('search_key', key);
+
+        const url = API_BASE + "/attendance/export?" + params.toString();
+
+        fetch(url, {
+            headers: { "Authorization": "Bearer " + localStorage.getItem("token") }
+        })
+        .then(res => {
+            if (!res.ok) throw new Error("导出失败");
+            return res.blob();
+        })
+        .then(blob => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = "考勤记录.xlsx";
+            a.click();
+        })
+        .catch(err => alert("导出失败：" + err.message));
+    }
+</script>
+</body>
+</html>

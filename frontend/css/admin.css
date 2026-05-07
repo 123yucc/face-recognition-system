@@ -1,0 +1,71 @@
+body {
+    margin: 0;
+    font-family: Arial;
+    background: #0f1115;
+    color: #fff;
+}
+
+.layout {
+    display: flex;
+    height: 100vh;
+}
+
+/* 左侧 */
+.sider {
+    width: 220px;
+    background: #14161a;
+    padding: 20px;
+}
+
+.logo {
+    font-size: 18px;
+    font-weight: bold;
+    margin-bottom: 30px;
+}
+
+.menu-item {
+    padding: 12px;
+    margin-bottom: 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #aaa;
+}
+
+.menu-item:hover {
+    background: #1f232b;
+    color: #fff;
+}
+
+.menu-item.active {
+    background: #2d5bff;
+    color: #fff;
+}
+
+/* 主内容 */
+.main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.topbar {
+    height: 50px;
+    background: #14161a;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 20px;
+}
+
+#page-container {
+    padding: 20px;
+    overflow: auto;
+}
+
+/* 卡片风格 */
+.card {
+    background: #1a1d24;
+    padding: 16px;
+    border-radius: 10px;
+    margin-bottom: 16px;
+}

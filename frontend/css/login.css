@@ -1,0 +1,30 @@
+body {
+  background: #111;
+  color: white;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  font-family: Arial;
+}
+
+.login-box {
+  background: #222;
+  padding: 30px;
+  border-radius: 10px;
+  width: 300px;
+}
+
+input, select {
+  width: 100%;
+  margin: 10px 0;
+  padding: 10px;
+}
+
+button {
+  width: 100%;
+  padding: 10px;
+  background: #4caf50;
+  color: white;
+  border: none;
+}
